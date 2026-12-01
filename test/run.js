@@ -1,8 +1,7 @@
 /* End-to-end test for the YouTube -> Gemini extension.
  *
  * The extension no longer checks Gemini login state. The test verifies the core
- * flow only: background opens Gemini, content.js selects Flash (or Flash-Lite
- * when Flash is locked),
+ * flow only: background opens Gemini, content.js selects Auto,
  * submits prompt,
  * and the prompt appears as a user message.
  */
@@ -22,8 +21,8 @@ const EXPECTED_URL = TEST_VIDEO.startsWith("https://youtu.be/")
     ).split(/[?#]/)[0]}`
   : TEST_VIDEO;
 const EXPECTED_PROMPT = `总结视频 ${EXPECTED_URL}`;
-// 偏好 Flash；Flash 被锁定（未登录）时退回 Flash-Lite。Pro / Argon 等一律不接受。
-const ACCEPTED_MODEL = /Flash/i;
+// 只接受 Auto（界面语言不同，文案是 “Auto” 或 “自动”）。
+const ACCEPTED_MODEL = /currently Auto\b|当前模式为[“"]?自动/i;
 
 const log = (...args) => console.log("[test]", ...args);
 
@@ -68,13 +67,14 @@ async function runHappyPath(sw, context) {
     throw new Error("内容脚本没有报告选中模型。");
   }
 
-  // 再独立核对页面上的真实状态：选择器的 aria-label 形如 “…currently Flash-Lite”。
+  // 再独立核对页面上的真实状态：选择器的 aria-label 形如 “Open mode picker, currently Auto”
+  // （中文界面是 “打开模式选择器，当前模式为“自动””）。
   const model = await currentModelLabel(page);
   log("当前模型选择器:", model || "(读不到)");
   if (!model || !ACCEPTED_MODEL.test(model)) {
-    throw new Error(`提交时模型不是 Flash / Flash-Lite，实际为: ${model || "(读不到)"}`);
+    throw new Error(`提交时模型不是 Auto，实际为: ${model || "(读不到)"}`);
   }
-  log("端到端测试通过：prompt 已提交，模型为 Flash 系列。");
+  log("端到端测试通过：prompt 已提交，模型为 Auto。");
 }
 
 async function waitForUserBubble(page, prompt) {

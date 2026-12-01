@@ -4,13 +4,10 @@
 
   const log = (...a) => console.log("[YouTube → Gemini]", ...a);
 
-  // 模型偏好，按优先级：先 Flash，Flash 不可用（比如未登录时被锁定）才退回 Flash-Lite，
-  // 最后是旧版 UI 里的 “快速 / Fast”。注意 “Flash-Lite” 也包含 “Flash”，所以第一项要排除它。
-  const MODEL_PREFERENCE = [
-    /\bFlash\b(?!-Lite)/i,
-    /Flash-Lite|Fastest|极速|極速/i,
-    /^(?:快速|Fast)/i
-  ];
+  // Gemini 的模型菜单已不再按 Flash / Pro 命名，现在是 “Auto / 自动” 加上若干按用途命名的
+  // 具体模型。我们只选 “Auto”（未登录也可用，其余项会被锁定）。菜单项文字以标题开头，
+  // 所以只匹配开头：既不会误选标题/副标题里碰巧带 “auto” 的其他项，也兼容繁体。
+  const AUTO_MODEL = /^(?:Auto(?![a-z])|自动|自動)/i;
 
   let prompt = null;
   try {
@@ -66,7 +63,7 @@
     ).some((el) => (el.textContent || "").includes(text));
   }
 
-  // 打开模型菜单，按 MODEL_PREFERENCE 点选一项。是否已选中看菜单项自己的 aria-checked。
+  // 打开模型菜单，点选 “Auto”。是否已选中看菜单项自己的 aria-checked。
   async function selectModel() {
     // 实测选择器通常 3–6 秒出现，约 1/12 的加载要 10–12 秒，所以给足 20 秒。
     const trigger = await waitFor(findModelTrigger, 20000);
@@ -75,9 +72,9 @@
     trigger.click();
     await waitFor(findModelItems, 3000);
     await sleep(250); // 等菜单项的锁定/可用状态渲染完，再决定选哪个
-    const target = choosePreferred(findModelItems() || []);
+    const target = findAutoItem(findModelItems() || []);
     if (!target) {
-      log("打开了模型菜单但找不到可用的 Flash / Flash-Lite 选项，沿用默认。");
+      log("打开了模型菜单但找不到可用的 Auto 选项，沿用默认。");
       trigger.click(); // 再点一次收起菜单
       return;
     }
@@ -94,26 +91,15 @@
     );
   }
 
+  // 模型项是 role=menuitemradio；“Sign in …”这类推广项和“思考等级”子菜单入口只是普通
+  // menuitem，点了会跳去登录或展开子菜单，所以只看 radio 项。
   function findModelItems() {
-    const items = Array.from(
-      document.querySelectorAll(
-        '[role="menu"] [role^="menuitem"], [role="listbox"] [role="option"], [data-test-id^="bard-mode-option-"]'
-      )
-    ).filter(isVisible);
+    const items = Array.from(document.querySelectorAll('[role="menuitemradio"]')).filter(isVisible);
     return items.length ? items : null;
   }
 
-  function choosePreferred(items) {
-    // 当前 UI 的模型项是 role=menuitemradio；“Sign in …”这类推广项只是普通 menuitem，
-    // 文案可能带 “Flash”（点了会跳去登录）。所以有 radio 项时只在 radio 项里选，
-    // 没有 radio 项（旧版菜单）才在所有菜单项里选。
-    const radios = items.filter((el) => el.getAttribute("role") === "menuitemradio");
-    const usable = (radios.length ? radios : items).filter((el) => !isDisabled(el));
-    for (const pattern of MODEL_PREFERENCE) {
-      const hit = usable.find((el) => pattern.test(normalText(el)));
-      if (hit) return hit;
-    }
-    return null;
+  function findAutoItem(items) {
+    return items.find((el) => !isDisabled(el) && AUTO_MODEL.test(normalText(el))) || null;
   }
 
   function firstVisible(selector) {

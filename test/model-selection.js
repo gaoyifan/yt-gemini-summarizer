@@ -1,7 +1,7 @@
 /* 模型选择的确定性测试。
  *
- * 真实 Gemini 页面里，“从别的模型切到 Flash” 这条路径很难靠 e2e 触发（新对话默认
- * 就是 Flash，没法区分“选中了”和“什么都没做”）。这里用最小 DOM 夹具来跑真实的
+ * 真实 Gemini 页面里，“从别的模型切到 Auto” 这条路径很难靠 e2e 触发（新对话默认
+ * 就是 Auto，没法区分“选中了”和“什么都没做”）。这里用最小 DOM 夹具来跑真实的
  * content.js：DOM 的结构和属性取自真实 Gemini 页面（gem-menu-item、menuitemradio、
  * aria-checked、锁定项的 aria-disabled），断言最终选中了哪一项，并且绝不点击锁定项。
  *
@@ -14,70 +14,77 @@ const { chromium } = require("playwright");
 
 const CONTENT_JS = fs.readFileSync(path.resolve(__dirname, "../content.js"), "utf8");
 
-const M = {
-  lite: ["3.5 Flash-Lite", "极速回答"],
-  flash: ["3.8 Flash", "全方位帮助"],
-  pro: ["3.1 Pro", "高级推理"],
-  argon: ["4 Argon", "复杂任务"],
+// 菜单项 = [标题, 副标题]。模型现在按用途命名，副标题才是型号；文案取自真实页面。
+const EN = {
+  auto: ["Auto", "Adapts to your needs"],
+  everyday: ["Everyday help", "4 Hydrogen"],
+  deeper: ["Deeper analysis", "4 Neon"],
+  code: ["Code & complex work", "4 Carbon"],
 };
+const ZH = {
+  auto: ["自动", "根据需求调整回答"],
+  everyday: ["日常帮助", "4 Hydrogen"],
+  deeper: ["更深入的分析", "4 Neon"],
+  code: ["代码和复杂工作", "4 Carbon"],
+};
+const all = (L) => [L.auto, L.everyday, L.deeper, L.code];
+const title = ([t]) => t;
 
 const scenarios = [
   {
-    name: "已登录，当前 Flash-Lite → 切到 Flash",
-    items: [M.lite, M.flash, M.pro, M.argon],
-    current: "lite",
-    expect: "3.8 Flash",
+    name: "已登录，当前 Everyday help → 切到 Auto",
+    items: all(EN),
+    current: title(EN.everyday),
+    expect: "Auto",
   },
   {
-    name: "已登录，当前 Pro → 切到 Flash",
-    items: [M.lite, M.flash, M.pro, M.argon],
-    current: "pro",
-    expect: "3.8 Flash",
+    name: "已登录，当前 Code & complex work → 切到 Auto",
+    items: all(EN),
+    current: title(EN.code),
+    expect: "Auto",
   },
   {
-    name: "已登录，当前已是 Flash → 保持 Flash（不会误选 Flash-Lite）",
-    items: [M.lite, M.flash, M.pro, M.argon],
-    current: "flash",
-    expect: "3.8 Flash",
+    name: "已登录，当前已是 Auto → 保持 Auto",
+    items: all(EN),
+    current: title(EN.auto),
+    expect: "Auto",
   },
   {
-    name: "未登录，Flash 被锁定 → 退回 Flash-Lite，且不点锁定项",
-    items: [M.lite, M.flash, M.pro, M.argon],
-    current: "lite",
-    locked: ["3.8 Flash", "3.1 Pro", "4 Argon"],
+    name: "未登录，其余模型被锁定 → 选 Auto，且不点锁定项",
+    items: all(EN),
+    current: title(EN.auto),
+    locked: [EN.everyday, EN.deeper, EN.code].map(title),
     signIn: ["Sign in", "Get more access"],
-    expect: "3.5 Flash-Lite",
+    expect: "Auto",
   },
   {
-    // 真实页面里出现过的另一种推广文案：文字里带 “Flash”，但它是个普通 menuitem，不是模型。
-    // 点它会跳去登录，prompt 就发不出去了。
-    name: "未登录，登录推广项的文案里带 Flash → 仍选 Flash-Lite，不点推广项",
-    items: [M.lite, M.flash, M.pro, M.argon],
-    current: "lite",
-    locked: ["3.8 Flash", "3.1 Pro", "4 Argon"],
-    signIn: ["Sign in for all models", "Try the latest Flash"],
-    expect: "3.5 Flash-Lite",
+    name: "中文菜单，当前 更深入的分析 → 切到 自动",
+    items: all(ZH),
+    current: title(ZH.deeper),
+    expect: "自动",
   },
   {
-    name: "没有 Flash、只有 Pro 和 Lite → 选 Flash-Lite",
-    items: [M.lite, M.pro],
-    current: "pro",
-    expect: "3.5 Flash-Lite",
+    name: "中文菜单，未登录，其余模型被锁定 → 选 自动，不点锁定项和“登录”推广项",
+    items: all(ZH),
+    current: title(ZH.auto),
+    locked: [ZH.everyday, ZH.deeper, ZH.code].map(title),
+    signIn: ["登录", "解锁更多使用权限"],
+    expect: "自动",
   },
   {
-    // 旧版 UI 已经看不到了，不知道标题和副标题之间有没有空白，所以用 compact 把空白去掉。
-    name: "旧版菜单（快速 / 思考 / Pro）→ 选 快速",
-    items: [["快速", "快速解答"], ["思考", "解决复杂问题"], ["Pro", "高级数学和代码"]],
-    current: "思考",
-    compact: true,
-    expect: "快速",
+    // 繁体菜单的文案是按简体推测的，没在真实页面核对过。
+    name: "繁体中文菜单，当前 日常幫助 → 切到 自動",
+    items: [["自動", "根據需求調整回答"], ["日常幫助", "4 Hydrogen"], ["更深入的分析", "4 Neon"]],
+    current: "日常幫助",
+    expect: "自動",
   },
   {
-    name: "旧版英文菜单（Fast / Thinking / Pro）→ 选 Fast",
-    items: [["Fast", "Answers quickly"], ["Thinking", "Solves complex problems"], ["Pro", "Advanced math and code"]],
-    current: "Thinking",
-    compact: true,
-    expect: "Fast",
+    // 只按标题开头匹配：其他项的副标题里碰巧有 “auto” 不算。
+    name: "菜单里没有 Auto → 沿用默认，不点任何模型项",
+    items: [EN.everyday, EN.deeper, ["Code & complex work", "Auto-completes your code"]],
+    current: title(EN.everyday),
+    expect: "Everyday help",
+    expectDefault: true,
   },
 ];
 
@@ -85,7 +92,7 @@ const scenarios = [
 // 结构照抄真实 Gemini：菜单是 bard-mode-switcher 里的 div.cdk-overlay-popover >
 // div.cdk-overlay-pane > … > gem-menu[role=menu] > gem-menu-item[role=menuitemradio]，
 // 菜单项带 data-mode-id / data-test-id（锁定项的哈希是空的），标题和副标题之间有空白。
-function installFixture({ items, currentLabel, locked, compact, signIn }) {
+function installFixture({ items, currentLabel, locked, signIn }) {
   document.body.innerHTML = `
     <div class="ql-editor" contenteditable="true"></div>
     <bard-mode-switcher>
@@ -105,7 +112,7 @@ function installFixture({ items, currentLabel, locked, compact, signIn }) {
   window.__selected = () => selected;
 
   const render = () => {
-    const gap = compact ? "" : "\n";
+    const gap = "\n";
     overlay.innerHTML = `<div class="container"><div class="popover-menu"><gem-menu role="menu" data-test-id="gem-mode-menu">${items
       .map(([title, sub], i) => {
         const isLocked = locked.includes(title);
@@ -153,13 +160,11 @@ async function runScenario(browser, scenario) {
   const logs = [];
   page.on("console", (m) => logs.push(m.text()));
   await page.goto("about:blank");
-  const current = (M[scenario.current] || [scenario.current])[0];
   await page.evaluate(installFixture, {
     items: scenario.items,
-    currentLabel: current,
+    currentLabel: scenario.current,
     locked: scenario.locked || [],
     signIn: scenario.signIn || null,
-    compact: Boolean(scenario.compact),
   });
   await page.addScriptTag({ content: CONTENT_JS });
   const deadline = Date.now() + 20000;
@@ -186,7 +191,13 @@ async function runScenario(browser, scenario) {
     if (r.clicked.some((c) => c.promo)) problems.push("误点了“登录”推广项");
     if (r.clicked.some((c) => c.label === "思考等级")) problems.push("误点了“思考等级”子菜单入口");
     if (!r.bubble.includes("总结视频")) problems.push("prompt 没有提交");
-    if (r.logs.some((t) => t.includes("沿用默认"))) problems.push("内容脚本报告“沿用默认”");
+    const fellBack = r.logs.some((t) => t.includes("沿用默认"));
+    if (scenario.expectDefault) {
+      if (!fellBack) problems.push("内容脚本没有报告“沿用默认”");
+      if (r.clicked.length) problems.push(`不该点任何菜单项，却点了: ${r.clicked.map((c) => c.label).join("、")}`);
+    } else if (fellBack) {
+      problems.push("内容脚本报告“沿用默认”");
+    }
     console.log(`${problems.length ? "✗" : "✓"} ${scenario.name}`);
     if (problems.length) {
       failed++;

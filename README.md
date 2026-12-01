@@ -1,12 +1,12 @@
 # YouTube → Gemini Summarizer
 
-一个轻量的 Chrome 扩展：在 YouTube 视频链接上右键，**后台**打开一个新的 Gemini 标签页，自动选好模型并发送 `总结视频 <URL>`。模型偏好：**优先 Flash**；Flash 不可用（比如未登录时被锁定）才退回 **Flash-Lite**。
+一个轻量的 Chrome 扩展：在 YouTube 视频链接上右键，**后台**打开一个新的 Gemini 标签页，自动选好模型并发送 `总结视频 <URL>`。模型固定选 **Auto（自动）**，由 Gemini 按需求自己挑模型。
 
 ## 功能
 
 - 右键任意 YouTube 视频链接（`youtube.com/watch`、`youtu.be/...`、`youtube.com/shorts/...`、`music.youtube.com/watch` 等）→ 菜单项 **「用 Gemini 总结此 YouTube 视频」**。
 - 在 YouTube 视频页面右键空白处 → 菜单项 **「用 Gemini 总结当前 YouTube 视频」**。
-- 点击后会直接在后台静默打开新 Gemini 标签页 → 选择模型（Flash，不可用则 Flash-Lite）→ 自动发送 `总结视频 <URL>`。
+- 点击后会直接在后台静默打开新 Gemini 标签页 → 选择 Auto 模型 → 自动发送 `总结视频 <URL>`。
 - 无需 API Key；扩展不主动检测登录状态，交给 Gemini 页面自身处理。
 
 ## 安装（开发者模式）
@@ -46,15 +46,15 @@
 
 - `已是目标模型: …` / `已切换到: …` —— 模型选择 OK
 - `没找到模型选择器，沿用默认。` —— Gemini UI 改版，需要更新 `findModelTrigger`
-- `打开了模型菜单但找不到可用的 Flash / Flash-Lite 选项，沿用默认。` —— 菜单结构或文案改版，需要更新 `findModelItems` / `MODEL_PREFERENCE`
+- `打开了模型菜单但找不到可用的 Auto 选项，沿用默认。` —— 菜单结构或文案改版，需要更新 `findModelItems` / `AUTO_MODEL`
 
 模型选择的几个坑（都踩过）：
 
+- Gemini 的模型菜单已不再按 Flash / Pro 命名：现在是 “Auto（自动）”，加上 “Everyday help / 日常帮助（4 Hydrogen）”这类按用途命名的模型。所以我们只认 Auto，不再有模型偏好列表；Gemini 以后再改名，只需要更新 `AUTO_MODEL`。
 - 菜单已不在 `.cdk-overlay-container` 里，菜单项的 role 是 `menuitemradio`（不是 `menuitem`），`data-test-id` 里是哈希而不是模型名；所以按 ARIA 角色在整个文档里找，再按文字匹配。
-- 是否选中看菜单项的 `aria-checked`；被锁定的项带 `aria-disabled="true"`（未登录时的 Flash / Pro / Argon），不能点——点了会弹登录框。
-- 未登录时菜单底部有个“Sign in …”推广项，它是普通 `menuitem`（模型项是 `menuitemradio`，带 `aria-checked`），文案有时还带 “Flash”（比如 “Sign in for all models / Try the latest Flash”）；点了会跳去登录，prompt 就发不出去。所以菜单里有 `menuitemradio` 时只在它们里面选。
-- “Flash-Lite” 的名字里也含 “Flash”，匹配 Flash 时要用 `\bFlash\b(?!-Lite)` 排除它。
-- 不要拿按钮文字判断“已经是目标模型”：旧代码用 `/Flash/` 去测按钮文字，把 `Flash-Lite` 也当成了 Flash，于是跳过切换。
+- 是否选中看菜单项的 `aria-checked`；被锁定的项带 `aria-disabled="true"`（未登录时除 Auto 外的模型），不能点——点了会弹登录框。Auto 未登录也可用，并且是新对话的默认项。
+- 未登录时菜单底部有个“Sign in …”推广项，它是普通 `menuitem`（模型项是 `menuitemradio`，带 `aria-checked`）；点了会跳去登录，prompt 就发不出去。所以只在 `menuitemradio` 里选。
+- 匹配 Auto 只看菜单项文字的开头（`Auto` / `自动`）：菜单项文字是“标题 + 副标题”，不能让其他项副标题里的 “auto” 误中。
 - 模型选择器在页面加载后通常 3–6 秒出现（登录与否都一样），但 24 次实测里有 2 次要 10–12 秒，所以等待窗口给到 20 秒；它不依赖输入框里有没有内容。
 - `未在 30s 内找到 Gemini 输入框。` —— `.ql-editor` 选择器需要更新
 - `没找到发送按钮，放弃自动提交。` —— `findSendButton` 选择器需要更新
@@ -64,11 +64,11 @@
 
 `test/run.js` 是基于 Playwright 的 e2e 测试，覆盖完整链路：
 
-- 真实调用 `handleMenuClick`，等新 tab 出现，content.js 写入 + 选模型 + 提交，断言：对话历史里出现真实的 user-query 气泡（不是输入框里的文字）；content.js 明确报告“已是目标模型/已切换到”（出现“沿用默认”即失败）；页面上模型选择器的 `aria-label` 是 Flash 系列（Pro / Argon 等不接受）。
+- 真实调用 `handleMenuClick`，等新 tab 出现，content.js 写入 + 选模型 + 提交，断言：对话历史里出现真实的 user-query 气泡（不是输入框里的文字）；content.js 明确报告“已是目标模型/已切换到”（出现“沿用默认”即失败）；页面上模型选择器的 `aria-label` 是 Auto（其他模型不接受）。
 
-注意：未登录的测试 profile 里 Flash 被锁定，Gemini 默认就是 Flash-Lite，所以这个 e2e 只能覆盖“Flash 不可用 → 退回 Flash-Lite”这条路径；而登录账号的新对话默认就是 Flash，“选中了 Flash”和“什么都没做”结果一样，也分不出来。
+注意：新对话默认就是 Auto，所以这个 e2e 里“选中了 Auto”和“什么都没做”结果一样，只能证明整条链路没坏、最终模型是 Auto，分不出“从别的模型切过来”这条路径。
 
-所以模型选择的各条分支另有一个确定性测试 `test/model-selection.js`（`npm run test:model`）：用最小 DOM 夹具（结构和属性照抄真实 Gemini：`bard-mode-switcher` 里的 `.cdk-overlay-popover`、`menuitemradio`、`aria-checked`、锁定项的 `aria-disabled`、带 `popover` 的弹层要 `showPopover()` 才可见）跑真实的 `content.js`，覆盖：当前是 Flash-Lite / Pro → 切到 Flash；已是 Flash → 不误选 Flash-Lite；Flash 被锁定 → 退回 Flash-Lite 且绝不点锁定项，也不点文案里带 Flash 的“Sign in”推广项；没有 Flash；旧版“快速 / Fast”菜单。夹具是按真实 DOM 手工搭的，Gemini 改版后要先对照真实页面更新夹具。
+所以模型选择的各条分支另有一个确定性测试 `test/model-selection.js`（`npm run test:model`）：用最小 DOM 夹具（结构和属性照抄真实 Gemini：`bard-mode-switcher` 里的 `.cdk-overlay-popover`、`menuitemradio`、`aria-checked`、锁定项的 `aria-disabled`、带 `popover` 的弹层要 `showPopover()` 才可见）跑真实的 `content.js`，覆盖：当前是别的模型 → 切到 Auto；已是 Auto → 保持；未登录、其余模型被锁定 → 选 Auto 且绝不点锁定项和“Sign in / 登录”推广项；中文 / 繁体菜单；菜单里没有 Auto → 沿用默认、不点任何模型项。夹具是按真实 DOM 手工搭的，Gemini 改版后要先对照真实页面更新夹具。
 
 每次运行都会用一个全新的临时浏览器 profile（结束后删除），所以总是以未登录状态测试；扩展本身不做登录检测。
 
@@ -86,10 +86,10 @@ YT2G_KEEP_OPEN=1 node run.js                                    # 不要关浏�
 
 ```
 handleMenuClick 返回: {"tabId":..., "prompt":"总结视频 https://..."}
-[gemini-tab] log [YouTube → Gemini] 已是目标模型: 3.5 Flash-Lite Fastest answers
+[gemini-tab] log [YouTube → Gemini] 已是目标模型: Auto Adapts to your needs
 [gemini-tab] log [YouTube → Gemini] ✓ 已提交。
-当前模型选择器: Open mode picker, currently Flash-Lite | Flash-Lite
-端到端测试通过：prompt 已提交，模型为 Flash 系列。
+当前模型选择器: Open mode picker, currently Auto | Auto
+端到端测试通过：prompt 已提交，模型为 Auto。
 ```
 
 测试结束会保存截图到 `test/result.png`，内含 Gemini 对话历史里真实的用户气泡 —— 是「真的提交成功」的最强证据。
